@@ -207,6 +207,62 @@ test('README example', async t => {
   t.assert.strictEqual(res.statusCode, 404, 'case 10')
 })
 
+test('Use the default for missing and unmatched headers on each route', async t => {
+  const app = Fastify({
+    routerOptions: {
+      constraints: {
+        tier: headerConstraintStrategy({ name: 'tier', header: 'X-Tier', default: 'basic' })
+      }
+    }
+  })
+  t.after(() => app.close())
+
+  app.get('/', { handler: reply('root') })
+  app.get('/', { handler: reply('basic'), constraints: { tier: 'basic' } })
+  app.get('/', { handler: reply('pro'), constraints: { tier: 'pro' } })
+  app.get('/other', { handler: reply('other'), constraints: { tier: 'basic' } })
+
+  for (const [headers, expected] of [
+    [{}, 'basic'],
+    [{ 'x-tier': 'unknown' }, 'basic'],
+    [{ 'x-tier': 'basic' }, 'basic'],
+    [{ 'x-tier': 'pro' }, 'pro']
+  ]) {
+    const res = await app.inject({ url: '/', headers })
+    t.assert.strictEqual(res.json().val, expected)
+  }
+  const res = await app.inject({ url: '/other', headers: { 'x-tier': 'pro' } })
+  t.assert.strictEqual(res.json().val, 'other')
+})
+
+test('Only request lookups can fall back while route keys remain distinct', t => {
+  const strategy = headerConstraintStrategy({ header: 'tier', default: 'basic' })
+  const storage = strategy.storage()
+  storage.set('basic', 1)
+  const pro = strategy.deriveConstraint({ headers: { tier: 'pro' } })
+
+  t.assert.strictEqual(storage.get('pro'), undefined)
+  t.assert.strictEqual(storage.get(pro), 1)
+  storage.set('pro', 2)
+  t.assert.strictEqual(storage.get(pro), 2)
+  storage.del('pro')
+  t.assert.strictEqual(storage.get(pro), 1)
+})
+
+test('A default must be a string and must match a route in strict mode', t => {
+  t.assert.throws(() => headerConstraintStrategy({ header: 'tier', default: 1 }), /string/)
+  const router = FindMyWay({
+    constraints: {
+      tier: headerConstraintStrategy({ header: 'tier', default: 'basic', mustMatchWhenDerived: true })
+    },
+    defaultRoute: () => '404'
+  })
+  router.on('GET', '/', () => 'root')
+  router.on('GET', '/', { constraints: { tier: 'pro' } }, () => 'pro')
+  t.assert.strictEqual(router.lookup({ method: 'GET', url: '/', headers: {} }, {}), '404')
+  t.assert.strictEqual(router.lookup({ method: 'GET', url: '/', headers: { tier: 'pro' } }, {}), 'pro')
+})
+
 test('String storage', async (t) => {
   const strategy = headerConstraintStrategy({
     name: 'world', // the name must be equal to the json property

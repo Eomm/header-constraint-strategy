@@ -117,8 +117,29 @@ You can pass the following options during the registration:
 |--------|---------|-------------|
 |`name`| as the header if not set | The name of the JSON property that you will set in the route's `constraints` option
 |`header`| as the name if not set | The HTTP header where read the input to match the constraint
+|`default`| `undefined` | A string to match when the header is missing or its value has no match for the requested method and path.
 |`mustMatchWhenDerived`| `false` | Define if the same route without constraint must be evaluated for the routing. You can translate it as: is this constraint mandatory?
 
+
+### Default header value
+
+```js
+const app = Fastify({
+  routerOptions: {
+    constraints: {
+      tier: headerConstraintStrategy({ header: 'tier', default: 'basic' })
+    }
+  }
+})
+
+app.get('/', { constraints: { tier: 'basic' } }, async () => 'basic')
+app.get('/', { constraints: { tier: 'pro' } }, async () => 'pro')
+```
+
+A request with `tier: pro` gets `pro`. A missing header or an unknown tier gets
+`basic`. If neither value matches, an unconstrained route can still handle the
+request unless `mustMatchWhenDerived` is `true`. With a default configured, even
+a missing header supplies a value for that check.
 
 ## License
 
